@@ -24,6 +24,9 @@ per-model request throttle (`SCOUT_LLM_RPM`).
 - Nodes containing `interrupt()` must do no side effects before the interrupt (they re-run on resume).
 - Every LLM node needs a non-LLM fallback; the run must finish with a brief or an explanatory note.
 - Never commit `.env` or the assessment document.
+- Posting text is untrusted: it reaches a prompt only through the untrusted-data framing, every extracted
+  value passes the evidence checks in `guards.py`, and every value rendered to Markdown goes through
+  `md_escape`. Never log or store a request URL unredacted (Adzuna's key is a URL parameter).
 - Stay inside free-tier LLM limits: every model call goes through the rate limiter in `llm.py`, and LLM
   calls scale with batches, never with individual postings.
 

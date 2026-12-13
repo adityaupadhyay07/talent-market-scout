@@ -15,6 +15,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
 from .config import ConfigError, Settings
+from .guards import RedactSecretsFilter
 
 PAUSE_TYPES = ("clarification", "plan_review")
 # A responder turns a pause payload into (reply, source); source is recorded in transcript.json.
@@ -209,6 +210,27 @@ def show_graph(_: argparse.Namespace) -> int:
     return 0
 
 
+def _configure_logging(verbose: bool) -> None:
+    """Debug logging for our code without ever printing credentials.
+
+    The HTTP client logs every request URL at INFO level, and Adzuna takes its key as a URL parameter, so
+    those loggers stay at WARNING even in verbose mode, and every record passes through a redaction filter.
+    """
+    logging.basicConfig(
+        level=logging.DEBUG if verbose else logging.WARNING,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    redactor = RedactSecretsFilter()
+    for handler in logging.getLogger().handlers:
+        if not any(isinstance(f, RedactSecretsFilter) for f in handler.filters):
+            handler.addFilter(redactor)
+    for name in ("httpx", "httpcore"):
+        library = logging.getLogger(name)
+        library.setLevel(logging.WARNING)
+        if not any(isinstance(f, RedactSecretsFilter) for f in library.filters):
+            library.addFilter(redactor)
+
+
 def main(argv: list[str] | None = None) -> int:
     # Briefs contain non-ASCII (badges, currency names); never crash on a console that can't encode them.
     for stream in (sys.stdout, sys.stderr):
@@ -240,10 +262,7 @@ def main(argv: list[str] | None = None) -> int:
     p_graph.set_defaults(func=show_graph)
 
     args = parser.parse_args(argv)
-    logging.basicConfig(
-        level=logging.DEBUG if args.verbose else logging.WARNING,
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-    )
+    _configure_logging(args.verbose)
     try:
         return args.func(args)
     except ConfigError as exc:

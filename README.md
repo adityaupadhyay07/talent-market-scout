@@ -44,7 +44,7 @@ Gemini's free tier to keep LLM cost at zero, which limits how much one run can a
 | `scout run "..." --answers-file answers.json --out out/` | Non-interactive run. Writes `brief.md`, `brief.json` and `transcript.json`. |
 | `scout graph` | Prints the graph as Mermaid. |
 | `scripts/run_samples.sh` | Regenerates the two sample runs in `samples/`. |
-| `pytest` | Runs 67 offline tests, using a fake LLM and a fake jobs API. |
+| `pytest` | Runs 98 offline tests, using a fake LLM and a fake jobs API. |
 
 An answers file is a JSON object keyed by pause type. Each list item is the reply to one pause of that type,
 in order, so a reply can never land on the wrong pause:
@@ -234,6 +234,7 @@ listings the API reports, the share posted in the last 14 days, and how many dis
 | Jobs API 400, 401 or 403 | Not retried. The model is told not to retry; a run where every call fails skips broadening and still produces a brief that explains the failure |
 | Malformed LLM output | 3 retries, then the fallback model, then a deterministic fallback for that node. Hallucinated posting IDs are dropped; missing IDs are re-requested once |
 | LLM rate limit or daily quota (HTTP 429 `RESOURCE_EXHAUSTED`) | The `SCOUT_LLM_RPM` throttle spaces every call to stay under the per-minute cap. If the quota still runs out, each LLM step falls back as above, the run notes name the error, and the CLI prints a warning |
+| Hostile posting text (prompt injection) | A posting that addresses an AI model is quarantined before the model sees it. Others are sent as labeled untrusted data, and every extracted value is checked against that posting's own text. See [Security](#security) |
 
 ---
 
@@ -274,6 +275,56 @@ analyzes larger markets in parallel batches without waiting.
 
 ---
 
+## Security
+
+Job postings are written by strangers, so the agent treats them as hostile input. An attacker controls the
+title, company name and description of any posting Adzuna returns. They could try to give the model
+instructions (prompt injection), push values into other postings' results, plant links or HTML in the
+brief, or make the agent loop and run up costs.
+
+**Contained by design**
+
+- The model that reads postings has one tool, `search_jobs`, which can only query Adzuna. It has no file,
+  shell, email or web access and never sees an API key, so a successful injection can distort a brief but
+  cannot steal data or take actions.
+- Every number is computed in Python, and model-written sentences whose numbers aren't in the facts are
+  replaced.
+- Model output must match the Pydantic schemas, and posting IDs the model invents are dropped.
+- Tool calls, retries, broadening rounds and postings per run are all capped.
+
+**Active defenses** (`guards.py`, each covered by tests that use hostile postings)
+
+1. **Quarantine.** A posting whose text addresses an AI model ("ignore all previous instructions", "note
+   to the AI", chat-role markup, this agent's schema field names, attempts to relabel other postings) is
+   removed before any model sees it and excluded from every figure. The brief lists it. The patterns are
+   narrow, so ordinary ads pass, including AI-engineering roles that mention system prompts.
+2. **Untrusted-data framing.** The remaining postings reach the model as a JSON array labeled as
+   untrusted data, under a system rule to extract from it and never follow instructions inside it. Job
+   titles quoted back to the fetch model are screened and capped at 80 characters.
+3. **Per-posting evidence checks.** Forty postings share one prompt, so text in one ad could otherwise
+   set values for the others. After extraction, a stated pay figure survives only if its numbers appear in
+   that posting's own text (with units such as LPA and K expanded) and are plausible for the period. A
+   skill survives only if the posting names it or a known alias. The run notes count what was discarded,
+   and any batch that rejects 60% or more of its title-matched postings is flagged.
+4. **Safe output.** Links, HTML and URLs are stripped from model prose before it enters the brief. In
+   `brief.md`, every value that came from a posting, the user or the model is escaped, and URLs are
+   defanged (`hxxps://evil[.]example`), so nobody can plant a clickable link or HTML.
+5. **Secrets.** Keys live only in `.env` (git-ignored) and never enter a prompt. Error text and logs mask
+   `app_key=` and `key=` values. The HTTP library's request log, which would include Adzuna's key because
+   Adzuna takes it in the URL, stays off even with `-v`.
+
+**What remains**
+
+- Screening matches patterns, so a reworded attack can get past it. The framing and evidence checks
+  still apply, but a hostile ad can still distort the fields extracted from its own text, such as
+  claiming a skill or a high pay figure that its text states. One posting barely moves medians or rankings
+  across 120.
+- Subtle manipulation of relevance within a batch is flagged, not reversed.
+- Adzuna's structured salary fields are taken as published. Medians and quartiles damp outliers but don't
+  remove them.
+
+---
+
 ## Known limitations
 
 - **Adzuna descriptions are truncated** (a few hundred characters), so skills are under-counted and
@@ -302,12 +353,13 @@ src/talent_scout/
   adzuna.py     HTTP client: retries, backoff, throttle, parsing
   schemas.py    Pydantic models for LLM outputs, records and the brief
   stats.py      deterministic statistics, confidence, outlook, grounding check
+  guards.py     injection screening, per-posting evidence checks, safe Markdown, secret redaction
   normalize.py  dedupe, title matching, skill canonicalization, pay normalization
   prompts.py    all prompt text
   llm.py        provider-agnostic models: retry, fallback, per-model throttle
   render.py     Markdown rendering
   cli.py        terminal interface, pause handling, sample output
-tests/          67 offline tests (fake LLM + fake jobs API)
+tests/          98 offline tests (fake LLM + fake jobs API)
 samples/        two sample runs (see samples/README.md)
 WRITEUP.md      one-page design write-up
 ```

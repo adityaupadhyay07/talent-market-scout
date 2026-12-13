@@ -183,8 +183,13 @@ class AnnualPay:
     original_period: str
 
 
+def period_thresholds(currency: str) -> tuple[float, float]:
+    """(hourly_max, monthly_max) magnitudes used to tell hourly, monthly and annual pay apart."""
+    return _PERIOD_THRESHOLDS.get(currency.upper(), (200, 15_000))
+
+
 def infer_period(value: float, currency: str) -> str:
-    hourly_max, monthly_max = _PERIOD_THRESHOLDS.get(currency, (200, 15_000))
+    hourly_max, monthly_max = period_thresholds(currency)
     if value <= hourly_max:
         return "hour"
     if value <= monthly_max:

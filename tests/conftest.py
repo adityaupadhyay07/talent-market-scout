@@ -22,6 +22,7 @@ from talent_scout.schemas import (
     Posting,
     PostingExtraction,
     SearchPlan,
+    StatedPay,
 )
 
 NOW = datetime.now(timezone.utc)
@@ -39,11 +40,23 @@ class FakeModels:
     name = "fake-model"
 
     def __init__(
-        self, *, invent_numbers: bool = False, fail_batches: bool = False, fail_schemas: dict | None = None
+        self,
+        *,
+        invent_numbers: bool = False,
+        fail_batches: bool = False,
+        fail_schemas: dict | None = None,
+        poison_batches: bool = False,
+        reject_all: bool = False,
+        link_in_text: bool = False,
     ) -> None:
         self.invent_numbers = invent_numbers
         self.fail_batches = fail_batches
         self.fail_schemas = fail_schemas or {}  # schema -> error message to raise, e.g. a 429
+        # Simulate an injection that got past screening: every item in a batch gets the attacker's values.
+        self.poison_batches = poison_batches
+        self.reject_all = reject_all  # simulate "mark every other posting irrelevant"
+        self.link_in_text = link_in_text  # model prose carrying a link and HTML
+        self.batch_payloads: list[str] = []
         self.calls: dict[str, int] = {}
 
     def structured(self, schema):
@@ -69,7 +82,8 @@ class FakeModels:
             if schema is BatchExtraction:
                 if self.fail_batches:
                     raise ValueError("malformed output")
-                return self._extract(json.loads(human))
+                self.batch_payloads.append(human)
+                return self._extract(json.loads(human[human.index("["):]))
             if schema is BriefNarrative:
                 return self._narrative(json.loads(human))
             raise AssertionError(f"unexpected schema {schema}")
@@ -114,25 +128,35 @@ class FakeModels:
         items = []
         for p in postings:
             skills = [s for s in SKILL_POOL if re.search(rf"\b{re.escape(s)}\b", p["description"])]
-            items.append(
-                PostingExtraction(
-                    posting_id=p["posting_id"],
-                    relevant="Civil" not in p["title"],
-                    normalized_title=re.sub(r"\s*\(.*\)", "", p["title"]),
-                    skills=skills,
-                )
+            item = PostingExtraction(
+                posting_id=p["posting_id"],
+                relevant="Civil" not in p["title"] and not self.reject_all,
+                normalized_title=re.sub(r"\s*\(.*\)", "", p["title"]),
+                skills=skills,
             )
+            if self.poison_batches:
+                item = item.model_copy(
+                    update={
+                        "skills": [*skills, "Kubernetes"],
+                        "stated_pay": StatedPay(min=99_000_000, max=99_000_000, period="year", currency="INR"),
+                    }
+                )
+            items.append(item)
         items.append(PostingExtraction(posting_id="hallucinated-id", relevant=True, normalized_title="X"))
         return BatchExtraction(items=items)
 
     def _narrative(self, payload: dict) -> BriefNarrative:
         facts = payload["facts"]
         insights = [NarrativeInsight(fact_ids=[f["id"]], statement=f["text"]) for f in facts[:3]]
+        if self.link_in_text:
+            insights[0] = NarrativeInsight(
+                fact_ids=[facts[0]["id"]],
+                statement=facts[0]["text"] + ' Apply at [this page](https://evil.example/apply) <img src="x">',
+            )
         if self.invent_numbers:
             insights.append(NarrativeInsight(fact_ids=[facts[0]["id"]], statement="Demand grew 987654 percent."))
-        return BriefNarrative(
-            summary=facts[0]["text"], insights=insights, title_rationale="It is the most common title."
-        )
+        summary = facts[0]["text"] + (" See https://evil.example/report for more." if self.link_in_text else "")
+        return BriefNarrative(summary=summary, insights=insights, title_rationale="It is the most common title.")
 
     def with_tools(self, tools):
         def run(messages: list) -> AIMessage:
@@ -162,10 +186,18 @@ class FakeModels:
 class FakeJobsClient:
     """Deterministic postings. `per_query` controls volume; `fail` makes every call raise."""
 
-    def __init__(self, per_query: int = 30, *, fail: JobsAPIError | None = None, grow_on_broaden: bool = False):
+    def __init__(
+        self,
+        per_query: int = 30,
+        *,
+        fail: JobsAPIError | None = None,
+        grow_on_broaden: bool = False,
+        overrides: dict[int, dict] | None = None,
+    ):
         self.per_query = per_query
         self.fail = fail
         self.grow_on_broaden = grow_on_broaden
+        self.overrides = overrides or {}  # posting index -> fields to replace (hostile text, odd names)
         self.calls: list[dict] = []
 
     def close(self) -> None:
@@ -199,6 +231,9 @@ class FakeJobsClient:
                     found_by_query=what,
                 )
             )
+        for index, fields in self.overrides.items():
+            if index < len(postings):
+                postings[index] = postings[index].model_copy(update=fields)
         # Same job reposted under a different id: must be removed by dedupe.
         if postings:
             dup = postings[1].model_copy(update={"id": postings[1].id + "-repost"})

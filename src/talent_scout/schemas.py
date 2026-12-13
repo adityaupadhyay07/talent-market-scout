@@ -175,6 +175,16 @@ class BatchResult(BaseModel):
     posting_ids: list[str]
     extractions: list[PostingExtraction] = Field(default_factory=list)
     error: str | None = None
+    dropped_pay: int = 0  # stated pay not found in the posting's own text, or implausible
+    dropped_skills: int = 0  # skills not named in the posting's own text
+
+
+class QuarantinedPosting(BaseModel):
+    """A posting whose text addresses an AI model; excluded from every figure."""
+
+    id: str
+    title: str
+    reason: str
 
 
 # --------------------------------------------------------------------------- #
@@ -265,6 +275,7 @@ class RunNotes(BaseModel):
     assumptions: list[str]
     warnings: list[str]
     model: str
+    postings_quarantined: list[QuarantinedPosting] = Field(default_factory=list)
 
 
 class MarketBrief(BaseModel):
