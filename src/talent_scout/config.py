@@ -56,6 +56,19 @@ def _rate_or_none(name: str) -> float | None:
     return value or None
 
 
+THINKING_LEVELS = ("minimal", "low", "medium", "high")
+
+
+def _thinking_level(name: str) -> str | None:
+    """Gemini reasoning depth; empty means the model's own default."""
+    raw = os.getenv(name, "").strip().lower()
+    if not raw:
+        return None
+    if raw not in THINKING_LEVELS:
+        raise ConfigError(f"{name} must be one of {', '.join(THINKING_LEVELS)}, or empty, got {raw!r}")
+    return raw
+
+
 def _fx(raw: str) -> tuple[dict[str, float], str | None]:
     if not raw.strip():
         return {}, None
@@ -98,6 +111,7 @@ class Settings:
     fx_as_of: str | None = None
     llm_requests_per_minute: float | None = None
     max_output_tokens: int = 8192
+    thinking_level: str | None = None
 
     @classmethod
     def from_env(cls, *, require_keys: bool = True) -> "Settings":
@@ -143,6 +157,7 @@ class Settings:
             max_tool_calls=_int("SCOUT_MAX_TOOL_CALLS", 4, minimum=1),
             llm_requests_per_minute=_rate_or_none("SCOUT_LLM_RPM"),
             max_output_tokens=_int("SCOUT_MAX_OUTPUT_TOKENS", 8192, minimum=256),
+            thinking_level=_thinking_level("SCOUT_THINKING_LEVEL"),
             store_path=Path(os.getenv("SCOUT_STORE_PATH", ".scout/store.sqlite")),
             fx_rates=fx_rates,
             fx_as_of=fx_as_of,

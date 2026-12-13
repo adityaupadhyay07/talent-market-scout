@@ -13,7 +13,7 @@ BASE = {
 }
 CLEARED = [
     *BASE, "SCOUT_FALLBACK_MODEL", "OPENAI_API_KEY", "GOOGLE_API_KEY", "GEMINI_API_KEY",
-    "SCOUT_LLM_RPM", "SCOUT_MAX_OUTPUT_TOKENS",
+    "SCOUT_LLM_RPM", "SCOUT_MAX_OUTPUT_TOKENS", "SCOUT_THINKING_LEVEL",
 ]
 
 
@@ -93,4 +93,16 @@ def test_bad_rpm_is_rejected(env, raw):
 def test_tiny_output_cap_is_rejected(env):
     env.setenv("SCOUT_MAX_OUTPUT_TOKENS", "100")
     with pytest.raises(ConfigError, match="SCOUT_MAX_OUTPUT_TOKENS"):
+        Settings.from_env()
+
+
+@pytest.mark.parametrize("raw,expected", [("", None), ("low", "low"), (" HIGH ", "high"), ("minimal", "minimal")])
+def test_thinking_level(env, raw, expected):
+    env.setenv("SCOUT_THINKING_LEVEL", raw)
+    assert Settings.from_env().thinking_level == expected
+
+
+def test_bad_thinking_level_is_rejected(env):
+    env.setenv("SCOUT_THINKING_LEVEL", "turbo")
+    with pytest.raises(ConfigError, match="SCOUT_THINKING_LEVEL"):
         Settings.from_env()

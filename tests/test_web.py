@@ -322,3 +322,18 @@ def test_unsearchable_market_ends_on_a_clear_no_brief_screen(page):
     assert at.session_state["result"]["brief"] is None
     assert any("No brief this time" in str(h.proto) for h in at.get("html"))
     assert any(b.label == "Try another request" for b in at.button)
+
+
+def test_salary_band_note_says_how_many_postings_it_rests_on():
+    brief = _hostile_brief()
+    brief["market_stats"]["compensation"]["postings_with_usable_pay"] = 3
+    note = web.recommendations_html(brief)
+    assert "Middle half of the 3 postings that state pay." in note and "Treat as directional." in note
+    brief["market_stats"]["compensation"]["postings_with_usable_pay"] = 40
+    assert "Treat as directional." not in web.recommendations_html(brief)
+
+
+def test_unrated_outlook_renders_in_a_neutral_color():
+    brief = _hostile_brief()
+    brief["hiring_outlook"]["rating"] = "Not enough data"
+    assert 'class="tms-pill none"' in web.brief_header_html(brief)

@@ -36,3 +36,11 @@ def test_no_throttle_unless_configured():
     models = LangChainModels(PRIMARY)
     assert models._primary.rate_limiter is None
     assert "throttled" not in models.name
+
+
+def test_thinking_level_applies_to_gemini_models_only_when_set():
+    models = LangChainModels(PRIMARY, FALLBACK, thinking_level="low")
+    assert models._primary.reasoning_effort == "low"
+    assert models._fallback.reasoning_effort == "low"
+    assert "thinking level low" in models.name
+    assert LangChainModels(PRIMARY)._primary.reasoning_effort is None

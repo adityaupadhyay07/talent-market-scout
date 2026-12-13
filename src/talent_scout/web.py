@@ -127,6 +127,7 @@ def make_models(settings: Settings):
         settings.fallback_model,
         requests_per_minute=settings.llm_requests_per_minute,
         max_output_tokens=settings.max_output_tokens,
+        thinking_level=settings.thinking_level,
     )
 
 
@@ -227,7 +228,7 @@ def clean_answer(text: str) -> str:
 # Brief presentation (all values HTML-escaped; posting text is untrusted)
 # --------------------------------------------------------------------------- #
 _SYMBOLS = {"USD": "$", "GBP": "£", "EUR": "€", "INR": "₹", "AUD": "A$", "CAD": "C$", "NZD": "NZ$", "SGD": "S$"}
-_OUTLOOK_CLASS = {"Favourable": "fav", "Competitive": "comp", "Hard to fill": "hard"}
+_OUTLOOK_CLASS = {"Favourable": "fav", "Competitive": "comp", "Hard to fill": "hard", "Not enough data": "none"}
 
 
 def _trim(number: float) -> str:
@@ -276,7 +277,7 @@ def hero_html() -> str:
     return (
         '<section class="tms-hero">'
         "<h1>Know the market before you post the job.</h1>"
-        "<p>Live demand, pay and skills from real job postings. One role, one place, about three minutes.</p>"
+        "<p>Live demand, pay and skills from real job postings. One role, one place, a few minutes.</p>"
         "</section>"
     )
 
@@ -349,8 +350,13 @@ def recommendations_html(brief: Mapping[str, Any]) -> str:
     rec = brief["recommendations"]
     band = rec.get("salary_band")
     if band:
+        count = (brief.get("market_stats") or {}).get("compensation", {}).get("postings_with_usable_pay") or 0
         pay_value = f"{money_range(band['low'], band['high'], band['currency'])} a year"
-        pay_note = f"Median {compact_money(band['median'], band['currency'])}. Middle half of postings that state pay."
+        pay_note = (
+            f"Middle half of the {count} posting{'s' if count != 1 else ''} that state pay. "
+            f"Median {compact_money(band['median'], band['currency'])}."
+            + (" Treat as directional." if count < 10 else "")
+        )
     else:
         pay_value, pay_note = "Not enough data", rec.get("salary_note", "")
     skills = rec.get("lead_skills") or []

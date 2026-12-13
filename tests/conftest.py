@@ -48,6 +48,7 @@ class FakeModels:
         poison_batches: bool = False,
         reject_all: bool = False,
         link_in_text: bool = False,
+        exclude_keywords: list[str] | None = None,
     ) -> None:
         self.invent_numbers = invent_numbers
         self.fail_batches = fail_batches
@@ -56,6 +57,7 @@ class FakeModels:
         self.poison_batches = poison_batches
         self.reject_all = reject_all  # simulate "mark every other posting irrelevant"
         self.link_in_text = link_in_text  # model prose carrying a link and HTML
+        self.exclude_keywords = exclude_keywords or []  # what the planning model asks to exclude
         self.batch_payloads: list[str] = []
         self.calls: dict[str, int] = {}
 
@@ -77,6 +79,7 @@ class FakeModels:
                     country_code=req["country_code"],
                     max_days_old=30,
                     target_postings=100,
+                    exclude_keywords=self.exclude_keywords,
                     rationale="test plan",
                 )
             if schema is BatchExtraction:
@@ -203,7 +206,7 @@ class FakeJobsClient:
     def close(self) -> None:
         pass
 
-    def search(self, *, country_code, what, where, max_days_old, pages, exclude=None) -> SearchResult:
+    def search(self, *, country_code, what, where, max_days_old, pages) -> SearchResult:
         self.calls.append(dict(country_code=country_code, what=what, where=where, max_days_old=max_days_old, pages=pages))
         if self.fail:
             raise self.fail

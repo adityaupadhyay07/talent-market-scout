@@ -18,7 +18,7 @@ ADZUNA_COUNTRIES: dict[str, str] = {
 Seniority = Literal["intern", "entry", "mid", "senior", "lead", "principal", "executive", "any"]
 WorkMode = Literal["remote", "hybrid", "onsite", "any"]
 Confidence = Literal["High", "Medium", "Low"]
-Outlook = Literal["Favourable", "Competitive", "Hard to fill"]
+Outlook = Literal["Favourable", "Competitive", "Hard to fill", "Not enough data"]
 PayPeriod = Literal["hour", "day", "week", "month", "year"]
 
 

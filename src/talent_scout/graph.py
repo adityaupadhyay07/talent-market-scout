@@ -30,7 +30,7 @@ from .guards import (
     skills_supported,
 )
 from .llm import Models
-from .normalize import _SENIORITY_WORDS, dedupe, fold, title_matches
+from .normalize import _SENIORITY_WORDS, dedupe, exclusion_phrases, fold, title_excluded, title_matches
 from .render import render_markdown
 from .schemas import (
     ADZUNA_COUNTRIES,
@@ -448,7 +448,7 @@ def build_graph(
                 try:
                     result = client.search(
                         country_code=plan.country_code, what=title, where=plan.where or None,
-                        max_days_old=plan.max_days_old, pages=2, exclude=plan.exclude_keywords or None,
+                        max_days_old=plan.max_days_old, pages=2,
                     )
                 except JobsAPIError as exc:
                     rec = FetchRecord(
@@ -470,7 +470,8 @@ def build_graph(
         all_postings = [Posting.model_validate(p) for p in postings.values()]
         unique, duplicates = dedupe(all_postings)
         variants = plan.title_variants + ([req.role] if req.role else [])
-        matched = [p for p in unique if title_matches(p.title, variants)]
+        phrases = exclusion_phrases(plan.exclude_keywords, variants)
+        matched = [p for p in unique if title_matches(p.title, variants) and not title_excluded(p.title, phrases)]
         matched.sort(key=lambda p: p.created.timestamp() if p.created else 0, reverse=True)
         # Postings whose text addresses an AI model never reach the model and never count toward any figure.
         clean: list[Posting] = []
@@ -716,10 +717,12 @@ def build_graph(
             "hiring_outlook": agg["outlook"],
             "facts": [f.model_dump(include={"id", "category", "text", "confidence", "posting_count"}) for f in facts],
         }
+        no_postings = not agg["relevant_ids"]
         try:
-            narrative = models.structured(BriefNarrative).invoke(
-                [SystemMessage(prompts.BRIEF_SYSTEM), HumanMessage(json.dumps(payload, ensure_ascii=False))]
-            )
+            if not no_postings:  # with nothing to describe, a model call would only restate zeros
+                narrative = models.structured(BriefNarrative).invoke(
+                    [SystemMessage(prompts.BRIEF_SYSTEM), HumanMessage(json.dumps(payload, ensure_ascii=False))]
+                )
         except Exception as exc:
             log.exception("brief narrative failed")
             warnings.append(f"Narrative model failed ({_llm_failure(exc)}); used computed fact text.")
@@ -772,6 +775,15 @@ def build_graph(
                 title_rationale = model_rationale
         if stripped:
             warnings.append(f"Removed links or HTML from {stripped} model-written sentence(s).")
+        if no_postings:
+            searches = len(state.get("fetch_log", []))
+            summary = (
+                f"No relevant postings were found for {req.role or req.raw_text} in "
+                f"{req.location or plan.where or plan.country_code.upper()} "
+                f"after {searches} search{'es' if searches != 1 else ''}, so there is nothing to measure. "
+                "Try a broader job title, a larger area or a longer date window."
+            )
+            title_rationale = "No postings to compare titles against, so this is the role as requested."
 
         postings = state.get("postings") or {}
         relevant_ids = agg["relevant_ids"]

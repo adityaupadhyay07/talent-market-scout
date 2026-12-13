@@ -38,8 +38,9 @@ Produce:
 - country_code: one of {SUPPORTED}.
 - max_days_old: 30 unless the role is niche (then 60).
 - target_postings: how many postings would give a reliable picture (100 typical, 50 for niche roles).
-- exclude_keywords: up to 5 words that mark the wrong discipline (e.g. for a software engineer: "civil",
-  "mechanical"). Empty if not needed.
+- exclude_keywords: up to 5 words or short phrases that, in a job title, mark a different job (e.g. for a
+  software engineer: "civil", "mechanical"; for a data analyst: "data engineer"). They filter posting titles
+  only and never narrow the search itself. Empty if not needed.
 - rationale: one sentence."""
 
 FETCH_SYSTEM = """You gather live job postings with the `search_jobs` tool.

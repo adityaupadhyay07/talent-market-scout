@@ -53,6 +53,28 @@ def title_matches(posting_title: str, variants: list[str]) -> bool:
     return False
 
 
+def exclusion_phrases(keywords: list[str], targets: list[str]) -> list[frozenset[str]]:
+    """Exclusion keywords as token sets, without any that would exclude the role being searched for.
+
+    "Data Engineer" stays an exclusion when searching for "Data Analyst"; "Engineer" is dropped when
+    searching for "Software Engineer", because every target posting would match it.
+    """
+    target_sets = [title_tokens(t) for t in targets if t]
+    phrases: list[frozenset[str]] = []
+    for keyword in keywords:
+        tokens = frozenset(title_tokens(keyword))
+        if not tokens or any(tokens <= target for target in target_sets) or tokens in phrases:
+            continue
+        phrases.append(tokens)
+    return phrases
+
+
+def title_excluded(posting_title: str, phrases: list[frozenset[str]]) -> bool:
+    """True if the title contains every word of any exclusion phrase."""
+    tokens = title_tokens(posting_title)
+    return any(phrase <= tokens for phrase in phrases)
+
+
 def company_key(company: str | None) -> str:
     if not company:
         return ""

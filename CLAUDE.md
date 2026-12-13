@@ -29,6 +29,8 @@ per-model request throttle (`SCOUT_LLM_RPM`).
 - Posting text is untrusted: it reaches a prompt only through the untrusted-data framing, every extracted
   value passes the evidence checks in `guards.py`, and every value rendered to Markdown goes through
   `md_escape`. Never log or store a request URL unredacted (Adzuna's key is a URL parameter).
+- Never send exclusion words to the jobs API. Adzuna's `what_exclude` drops any ad containing any single word
+  (excluding "Data Engineer" once emptied a Data Analyst search); exclusions filter titles locally in `collect`.
 - Stay inside free-tier LLM limits: every model call goes through the rate limiter in `llm.py`, and LLM
   calls scale with batches, never with individual postings.
 - Web app: logic lives in `web.py`, which never imports Streamlit, so it stays unit-testable;

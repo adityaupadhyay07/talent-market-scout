@@ -70,7 +70,6 @@ def make_search_tool(client: JobsClient) -> BaseTool:
                 where=location or None,
                 max_days_old=max_days_old,
                 pages=pages,
-                exclude=plan.get("exclude_keywords") or None,
             )
         except JobsAPIError as exc:
             hint = "retryable; you may retry once" if exc.retryable else "not retryable; do not retry"

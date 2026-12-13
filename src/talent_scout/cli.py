@@ -124,6 +124,7 @@ def run(args: argparse.Namespace) -> int:
         settings.fallback_model,
         requests_per_minute=settings.llm_requests_per_minute,
         max_output_tokens=settings.max_output_tokens,
+        thinking_level=settings.thinking_level,
     )
     client = AdzunaClient(settings.adzuna_app_id, settings.adzuna_app_key)
     store, conn = _open_store(settings.store_path)

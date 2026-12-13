@@ -404,6 +404,13 @@ def _outlook(
         "top5_employer_share_pct": top5_share,
     }
     rating: Outlook
+    if n == 0:
+        return HiringOutlook(
+            rating="Not enough data",
+            reason="No relevant postings were found, so demand can't be rated. Try a broader job title, a larger "
+            "area or a longer date window.",
+            signals=signals,
+        )
     if total >= HARD_TOTAL_AVAILABLE and recent_share >= HARD_RECENT_SHARE and distinct_employers >= HARD_DISTINCT_EMPLOYERS:
         rating = "Hard to fill"
         reason = (

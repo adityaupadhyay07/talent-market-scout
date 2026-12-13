@@ -44,7 +44,7 @@ Gemini's free tier to keep LLM cost at zero, which limits how much one run can a
 | `scout run "..." --answers-file answers.json --out out/` | Non-interactive run. Writes `brief.md`, `brief.json` and `transcript.json`. |
 | `scout graph` | Prints the graph as Mermaid. |
 | `scripts/run_samples.sh` | Regenerates the two sample runs in `samples/`. |
-| `pytest` | Runs 137 offline tests, using a fake LLM and a fake jobs API. The web tests drive the real page headlessly. |
+| `pytest` | Runs 150 offline tests, using a fake LLM and a fake jobs API. The web tests drive the real page headlessly. |
 
 An answers file is a JSON object keyed by pause type. Each list item is the reply to one pause of that type,
 in order, so a reply can never land on the wrong pause:
@@ -73,6 +73,7 @@ instead of hanging.
 | `SCOUT_MODEL` | — | `provider:model`. `.env.example` uses `google_genai:gemini-3.6-flash`; Claude (`anthropic:claude-sonnet-5-5`) and OpenAI (`openai:`) models work the same way once their extra is installed. The run stops at startup if that provider's API key is missing |
 | `SCOUT_FALLBACK_MODEL` | empty | Used after the primary model fails 3 structured-output attempts. `.env.example` uses `google_genai:gemini-3.5-flash-lite`, which has its own free-tier limits |
 | `SCOUT_LLM_RPM` | empty (no throttle) | Requests per minute per model; every call, retry and parallel batch waits for a slot. `.env.example` sets 5 for Gemini's free tier |
+| `SCOUT_THINKING_LEVEL` | empty (model default) | Gemini reasoning depth: `minimal`, `low`, `medium` or `high`. `low` makes each call faster and cheaper; check one run's quality before keeping it |
 | `SCOUT_MAX_OUTPUT_TOKENS` | 8192 | Output-token cap per LLM call. `.env.example` sets 32768, because Gemini's reasoning tokens can count toward it |
 | `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` | — | Jobs API credentials |
 | `SCOUT_MIN_POSTINGS` | 25 | Relevant postings needed before the agent stops broadening |
@@ -259,6 +260,7 @@ listings the API reports, the share posted in the last 14 days, and how many dis
 | Hard to fill | 500+ listings **and** 50%+ posted in the last 14 days **and** 25+ distinct employers |
 | Competitive | 100+ listings **or** 15+ distinct employers |
 | Favourable | Otherwise (marked directional when under 10 postings) |
+| Not enough data | No relevant postings were found |
 
 ### Data handling
 
@@ -282,6 +284,8 @@ listings the API reports, the share posted in the last 14 days, and how many dis
 |---|---|
 | More than 200 postings | Split into batches of `SCOUT_BATCH_SIZE` and analyzed in parallel with `Send`; capped at `SCOUT_MAX_POSTINGS` (newest first), with a warning |
 | Niche role or small location | Broadens twice, then continues with what it has. Low confidence tags and a "directional" warning appear in the brief |
+| No relevant postings at all | The brief says so plainly, rates the outlook "Not enough data", and skips the narrative model call |
+| Planner excludes a neighboring role that shares a word with the target (e.g. "Data Engineer" when searching "Data Analyst") | Exclusions filter posting titles only, as whole phrases, and any exclusion that would match the target title is dropped. The jobs API never receives them: its `what_exclude` drops any ad containing any one of the words, which once emptied a whole Data Analyst search |
 | Vague request or vague answer | Loops back through the clarity check. After the maximum rounds it proceeds on stated assumptions, or ends with an explanatory note if no market can be searched |
 | Missing or inconsistent pay | Estimated salaries excluded; periods inferred and recorded; no salary band (with a note) when fewer than 3 values exist |
 | Jobs API 429, 5xx or timeouts | Retried with exponential backoff (and `Retry-After` honored); per-call throttle of 1.1 s |
@@ -304,7 +308,8 @@ which is 1:30 PM IST (12:30 PM IST while US daylight saving time is in effect). 
 and are shown in Google AI Studio. One run makes about 8–14 LLM calls, depending on clarifying rounds,
 broadening and the number of analysis batches. To stay inside those limits, `.env.example`:
 
-- throttles each model to 5 requests per minute (`SCOUT_LLM_RPM=5`), so a run takes about 2–3 minutes;
+- throttles each model to 5 requests per minute (`SCOUT_LLM_RPM=5`), so a run takes about 5–7 minutes
+  (measured on the deployed app; `SCOUT_THINKING_LEVEL=low` shortens it);
 - analyzes at most the newest 120 postings (`SCOUT_MAX_POSTINGS=120`, three batches of 40) and says so in
   the brief when more were found;
 - falls back to a different model (`gemini-3.5-flash-lite`), which has its own limits.
@@ -394,7 +399,7 @@ brief, or make the agent loop and run up costs.
 - **Static FX rates.** Pay conversion uses whatever rate is configured, not a live rate.
 - **The checkpointer is in memory** (`InMemorySaver`), so a paused run resumes only within the same
   process. Swap in `SqliteSaver` for pause-and-come-back-later runs.
-- **Free-tier throughput.** On the default Gemini free tier, runs are slow (about 2–3 minutes), large
+- **Free-tier throughput.** On the default Gemini free tier, runs are slow (about 5–7 minutes), large
   markets are sampled at 120 postings, and repeated runs can hit the daily quota. See
   [Free-tier limits and bulk runs](#free-tier-limits-and-bulk-runs).
 
@@ -417,7 +422,7 @@ src/talent_scout/
 streamlit_app.py  the public web page (Streamlit)
 .streamlit/     theme and a secrets template for deployment
 requirements.txt  what Streamlit Community Cloud installs
-tests/          137 offline tests (fake LLM + fake jobs API)
+tests/          150 offline tests (fake LLM + fake jobs API)
 samples/        two sample runs (see samples/README.md); the web app opens them instantly
 WRITEUP.md      one-page design write-up
 ```

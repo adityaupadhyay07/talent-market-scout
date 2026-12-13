@@ -50,6 +50,7 @@ class LangChainModels:
         *,
         requests_per_minute: float | None = None,
         max_output_tokens: int = MAX_OUTPUT_TOKENS,
+        thinking_level: str | None = None,
     ) -> None:
         from langchain.chat_models import init_chat_model
         from langchain_core.rate_limiters import InMemoryRateLimiter
@@ -60,6 +61,8 @@ class LangChainModels:
 
         def build(spec: str) -> BaseChatModel:
             kwargs: dict[str, Any] = {"timeout": 120, "max_retries": 2, "max_tokens": max_output_tokens}
+            if thinking_level and spec.startswith("google_genai:"):
+                kwargs["thinking_level"] = thinking_level  # less reasoning per call: faster, fewer tokens
             if requests_per_minute:
                 if spec not in limiters:
                     limiters[spec] = InMemoryRateLimiter(
@@ -71,6 +74,8 @@ class LangChainModels:
         self.name = model + (f" (fallback: {fallback_model})" if fallback_model else "")
         if requests_per_minute:
             self.name += f", throttled to {requests_per_minute:g} requests/min per model"
+        if thinking_level:
+            self.name += f", thinking level {thinking_level}"
         self._primary: BaseChatModel = build(model)
         self._fallback: BaseChatModel | None = build(fallback_model) if fallback_model else None
 

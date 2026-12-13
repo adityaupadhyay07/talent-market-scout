@@ -10,7 +10,12 @@ from .guards import md_escape as _t
 from .schemas import MarketBrief
 
 _BADGE = {"High": "🟢 High", "Medium": "🟡 Medium", "Low": "⚪ Low"}
-_OUTLOOK = {"Favourable": "🟢 Favourable", "Competitive": "🟠 Competitive", "Hard to fill": "🔴 Hard to fill"}
+_OUTLOOK = {
+    "Favourable": "🟢 Favourable",
+    "Competitive": "🟠 Competitive",
+    "Hard to fill": "🔴 Hard to fill",
+    "Not enough data": "⚪ Not enough data",
+}
 
 
 def _money(value: float, currency: str) -> str:

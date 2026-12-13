@@ -99,6 +99,7 @@ CSS = """
 .tms-pill { display: inline-block; padding: 3px 14px; border: 1px solid currentColor; border-radius: 999px;
   font-size: 14px; font-weight: 600; white-space: nowrap; }
 .tms-pill.fav { color: var(--green); } .tms-pill.comp { color: var(--orange); } .tms-pill.hard { color: var(--red); }
+.tms-pill.none { color: var(--graphite); }
 .tms-figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 40px 0 0; }
 .tms-tile { background: var(--mist); border-radius: 28px; padding: 30px 24px 26px; }
 .tms-figure { font-family: var(--sf-display); font-size: 40px; line-height: 1.1; font-weight: 600; letter-spacing: -.01em;
@@ -147,7 +148,10 @@ CSS = """
 """
 
 STALE_SLOTS = 14  # more than the top-level elements on any other screen
-RUNNING_NOTE = "Reading live job postings now. Most briefs take about three minutes, and each step shows below as it finishes."
+RUNNING_NOTE = (
+    "Reading live job postings now. A brief takes five to seven minutes on the free AI tier, and each step shows "
+    "below as it finishes."
+)
 
 SESSION_DEFAULTS: dict[str, Any] = {
     "phase": "idle",  # idle | running | paused | done | error

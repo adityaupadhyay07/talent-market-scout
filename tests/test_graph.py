@@ -139,6 +139,32 @@ def test_api_failure_does_not_crash(settings):
     assert brief.recommendations.salary_band is None
 
 
+def test_exclusions_filter_titles_without_emptying_the_search(settings):
+    # The planning model asks to exclude a neighboring role that shares a word with the target ("Data").
+    models = FakeModels(exclude_keywords=["Data Engineer", "Civil"])
+    client = FakeJobsClient(per_query=30)
+    app = _app(settings, models=models, client=client)
+    cfg = _cfg("exclusions")
+    app.invoke({"request": {"raw_text": "Data Analyst, Bangalore"}}, cfg)
+    brief = _brief(app, cfg)
+    assert brief.run_notes.postings_relevant > 0
+    assert all("civil" not in e.title.lower() for e in brief.evidence)
+    assert brief.run_notes.fetch_attempts == 1
+
+
+def test_no_postings_gives_an_honest_brief_without_a_model_narrative(settings):
+    models = FakeModels()
+    app = _app(settings, models=models, client=FakeJobsClient(per_query=0))
+    cfg = _cfg("empty")
+    app.invoke({"request": {"raw_text": "Data Analyst, Bangalore"}}, cfg)
+    brief = _brief(app, cfg)
+    assert brief.run_notes.postings_relevant == 0
+    assert brief.hiring_outlook.rating == "Not enough data"
+    assert brief.summary.startswith("No relevant postings were found for Data Analyst in Bangalore")
+    assert "BriefNarrative" not in models.calls
+    assert "most common" not in brief.recommendations.title_rationale.lower()
+
+
 def test_failed_batches_degrade_gracefully(settings):
     app = _app(settings, models=FakeModels(fail_batches=True))
     cfg = _cfg("batch-fail")

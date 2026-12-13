@@ -46,7 +46,6 @@ class JobsClient(Protocol):
         where: str | None,
         max_days_old: int,
         pages: int,
-        exclude: list[str] | None = None,
     ) -> SearchResult: ...
 
 
@@ -170,7 +169,6 @@ class AdzunaClient:
         where: str | None,
         max_days_old: int,
         pages: int,
-        exclude: list[str] | None = None,
     ) -> SearchResult:
         country = country_code.lower()
         if country not in ADZUNA_COUNTRIES:
@@ -184,8 +182,8 @@ class AdzunaClient:
         }
         if where:
             params["where"] = where
-        if exclude:
-            params["what_exclude"] = " ".join(exclude)
+        # No what_exclude: Adzuna applies it word by word to the whole ad, so excluding "Data Engineer" would
+        # drop every posting that mentions "data". Exclusions are applied to titles locally instead.
 
         postings: list[Posting] = []
         total: int | None = None

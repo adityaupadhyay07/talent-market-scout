@@ -6,7 +6,16 @@ import httpx
 import pytest
 
 from talent_scout.adzuna import AdzunaClient, JobsAPIError, parse_posting
-from talent_scout.normalize import annual_pay, canonical_skill, dedupe, infer_period, skills_for_posting, title_matches
+from talent_scout.normalize import (
+    annual_pay,
+    canonical_skill,
+    dedupe,
+    exclusion_phrases,
+    infer_period,
+    skills_for_posting,
+    title_excluded,
+    title_matches,
+)
 from talent_scout.schemas import Fact, Posting, SearchPlan, StatedPay
 from talent_scout.stats import aggregate, numbers_in, statement_is_grounded
 
@@ -95,7 +104,7 @@ def test_aggregate_empty_is_safe():
     agg = aggregate(postings=[], extractions={}, role="X", market_currency="INR", target_currency="INR",
                     fx_rates={}, fx_as_of=None, total_available=None)
     assert agg.salary_band is None
-    assert agg.outlook.rating == "Favourable"
+    assert agg.outlook.rating == "Not enough data"
     assert agg.stats["demand"]["relevant_postings"] == 0
 
 
@@ -158,3 +167,31 @@ def test_adzuna_auth_error_is_not_retried(monkeypatch):
 def test_parse_posting_skips_incomplete():
     assert parse_posting({"title": "No id"}, country_code="us", query="q") is None
     assert parse_posting({"id": 1, "title": ""}, country_code="us", query="q") is None
+
+
+# ---------------- exclusions ---------------- #
+def test_exclusions_never_remove_the_role_being_searched():
+    phrases = exclusion_phrases(["Data Engineer", "Data Scientist", "Software Engineer"], ["Data Analyst", "BI Analyst"])
+    assert len(phrases) == 3
+    assert title_excluded("Senior Data Engineer", phrases)
+    assert not title_excluded("Data Analyst", phrases)
+    assert not title_excluded("Data Analyst - Engineering Team", phrases)
+
+
+def test_exclusions_that_match_the_target_title_are_dropped():
+    phrases = exclusion_phrases(["Engineer", "civil", "Engineers", ""], ["Software Engineer"])
+    assert phrases == [frozenset({"civil"})]
+    assert title_excluded("Civil Engineer", phrases)
+    assert not title_excluded("Software Engineer II", phrases)
+
+
+def test_jobs_api_requests_never_carry_exclusions():
+    seen: list[httpx.URL] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url)
+        return httpx.Response(200, json={"count": 0, "results": []})
+
+    client = AdzunaClient("ID", "KEY", http=httpx.Client(transport=httpx.MockTransport(handler)), min_interval_s=0)
+    client.search(country_code="in", what="Data Analyst", where="Bangalore", max_days_old=30, pages=1)
+    assert seen and all("what_exclude" not in str(url) for url in seen)
