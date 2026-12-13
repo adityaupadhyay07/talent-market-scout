@@ -41,7 +41,7 @@ Python 3.11 or newer is required. You can get a free Adzuna key at <https://deve
 | `scout run "..." --answers-file answers.json --out out/` | Non-interactive run. Writes `brief.md`, `brief.json` and `transcript.json`. |
 | `scout graph` | Prints the graph as Mermaid. |
 | `scripts/run_samples.sh` | Regenerates the two sample runs in `samples/`. |
-| `pytest` | Runs 46 offline tests, using a fake LLM and a fake jobs API. |
+| `pytest` | Runs 53 offline tests, using a fake LLM and a fake jobs API. |
 
 An answers file is a JSON object keyed by pause type. Each list item is the reply to one pause of that type,
 in order, so a reply can never land on the wrong pause:
@@ -63,9 +63,11 @@ instead of hanging.
 
 ### Configuration (`.env`)
 
+`scout` reads `.env` from the folder you run it in. Variables already set in the environment take precedence.
+
 | Variable | Default | Purpose |
 |---|---|---|
-| `SCOUT_MODEL` | — | `provider:model`, e.g. `anthropic:claude-sonnet-4-5`, `openai:gpt-4.1-mini`, `google_genai:gemini-2.5-flash` |
+| `SCOUT_MODEL` | — | `provider:model`, e.g. `anthropic:claude-sonnet-5-5`. OpenAI (`openai:`) and Gemini (`google_genai:`) models work the same way once their extra is installed. The run stops at startup if that provider's API key is missing |
 | `SCOUT_FALLBACK_MODEL` | empty | Used after the primary model fails 3 structured-output attempts |
 | `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` | — | Jobs API credentials |
 | `SCOUT_MIN_POSTINGS` | 25 | Relevant postings needed before the agent stops broadening |
@@ -255,7 +257,7 @@ src/talent_scout/
   llm.py        provider-agnostic models with retry and fallback
   render.py     Markdown rendering
   cli.py        terminal interface, pause handling, sample output
-tests/          46 offline tests (fake LLM + fake jobs API)
+tests/          53 offline tests (fake LLM + fake jobs API)
 samples/        two sample runs (see samples/README.md)
 WRITEUP.md      one-page design write-up
 ```

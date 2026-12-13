@@ -7,11 +7,26 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from dotenv import load_dotenv
+from dotenv import find_dotenv, load_dotenv
+
+# Environment variables each LangChain provider reads its API key from; the first is named in errors.
+_PROVIDER_KEY_ENV: dict[str, tuple[str, ...]] = {
+    "anthropic": ("ANTHROPIC_API_KEY",),
+    "openai": ("OPENAI_API_KEY",),
+    "google_genai": ("GOOGLE_API_KEY", "GEMINI_API_KEY"),
+}
 
 
 class ConfigError(RuntimeError):
     """Raised when required configuration is missing or invalid."""
+
+
+def _missing_key_env(model: str) -> str | None:
+    """The API-key variable a 'provider:model' spec needs but does not have, or None."""
+    names = _PROVIDER_KEY_ENV.get(model.split(":", 1)[0].strip().lower())
+    if names and not any(os.getenv(name, "").strip() for name in names):
+        return names[0]
+    return None
 
 
 def _int(name: str, default: int, minimum: int = 0) -> int:
@@ -70,8 +85,9 @@ class Settings:
 
     @classmethod
     def from_env(cls, *, require_keys: bool = True) -> "Settings":
-        load_dotenv()
+        load_dotenv(find_dotenv(usecwd=True))  # the .env in the folder `scout` is run from
         model = os.getenv("SCOUT_MODEL", "").strip()
+        fallback_model = os.getenv("SCOUT_FALLBACK_MODEL", "").strip() or None
         app_id = os.getenv("ADZUNA_APP_ID", "").strip()
         app_key = os.getenv("ADZUNA_APP_KEY", "").strip()
         if require_keys:
@@ -88,13 +104,19 @@ class Settings:
                 raise ConfigError(
                     "Missing required settings: " + ", ".join(missing) + ". Copy .env.example to .env and fill them in."
                 )
-            if ":" not in model:
-                raise ConfigError("SCOUT_MODEL must look like '<provider>:<model>', e.g. anthropic:claude-sonnet-4-5")
+            for name, spec in (("SCOUT_MODEL", model), ("SCOUT_FALLBACK_MODEL", fallback_model)):
+                if not spec:
+                    continue
+                if ":" not in spec:
+                    raise ConfigError(f"{name} must look like '<provider>:<model>', e.g. anthropic:claude-sonnet-5-5")
+                key_env = _missing_key_env(spec)
+                if key_env:
+                    raise ConfigError(f"{key_env} is empty, but {name}={spec} needs it. Add the key to .env.")
         fx_rates, fx_as_of = _fx(os.getenv("SCOUT_FX_RATES", ""))
         batch_size = _int("SCOUT_BATCH_SIZE", 40, minimum=1)
         return cls(
             model=model,
-            fallback_model=os.getenv("SCOUT_FALLBACK_MODEL", "").strip() or None,
+            fallback_model=fallback_model,
             adzuna_app_id=app_id,
             adzuna_app_key=app_key,
             min_postings=_int("SCOUT_MIN_POSTINGS", 25, minimum=1),
