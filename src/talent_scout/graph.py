@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import operator
+import re
 from datetime import datetime, timezone
 from typing import Annotated, Any, TypedDict
 
@@ -56,6 +57,9 @@ PREFS_NAMESPACE = "users"
 PREFS_KEY = "preferences"
 DESCRIPTION_CHARS = 1200
 _LEVEL_ORDER = {"Low": 0, "Medium": 1, "High": 2}
+QUOTA_HINT = "LLM rate limit or daily quota reached; see README 'Free-tier limits'"
+_QUOTA_MARKERS = ("429", "resource_exhausted", "resource exhausted", "quota", "rate limit", "rate_limit")
+_SECRET_PARAM = re.compile(r"(key=)[^&\s]+", re.IGNORECASE)
 
 
 # --------------------------------------------------------------------------- #
@@ -174,6 +178,15 @@ def _plan_review_decision(decision: Any, plan: SearchPlan) -> tuple[SearchPlan, 
     return plan, "approved (reply not understood)", "Plan review reply not understood; original plan kept."
 
 
+def _llm_failure(exc: BaseException) -> str:
+    """One-line reason for a failed LLM call, flagging rate-limit and quota errors."""
+    text = _SECRET_PARAM.sub(r"\1***", " ".join(str(exc).split()))
+    reason = f"{type(exc).__name__}: {text[:160]}" if text else type(exc).__name__
+    if any(marker in text.lower() for marker in _QUOTA_MARKERS):
+        reason += f" [{QUOTA_HINT}]"
+    return reason
+
+
 def _compact(posting: Posting) -> dict:
     return {
         "posting_id": posting.id,
@@ -242,7 +255,7 @@ def build_graph(
             )
         except Exception as exc:
             log.exception("clarity assessment failed")
-            warnings.append(f"Clarity check failed ({exc.__class__.__name__}); used rule-based checks.")
+            warnings.append(f"Clarity check failed ({_llm_failure(exc)}); used rule-based checks.")
             assessment = ClarityAssessment(is_clear=False, understood=req, questions=_deterministic_questions(req))
 
         # Merge: keep what we already knew when the model left a field empty.
@@ -331,7 +344,7 @@ def build_graph(
             )
         except Exception as exc:
             log.exception("planning failed")
-            warnings.append(f"Planner failed ({exc.__class__.__name__}); used a minimal plan.")
+            warnings.append(f"Planner failed ({_llm_failure(exc)}); used a minimal plan.")
             plan = SearchPlan(
                 title_variants=[req.role or req.raw_text],
                 where=req.location or "",
@@ -383,7 +396,9 @@ def build_graph(
             log.exception("fetch agent failed")
             return {
                 "messages": [AIMessage(content=f"Model error: {exc.__class__.__name__}")],
-                "warnings": [f"Fetch model call failed ({exc.__class__.__name__}) on attempt {state.get('fetch_attempt', 0) + 1}."],
+                "warnings": [
+                    f"Fetch model call failed ({_llm_failure(exc)}) on attempt {state.get('fetch_attempt', 0) + 1}."
+                ],
             }
         if not isinstance(ai, AIMessage):
             ai = AIMessage(content=str(getattr(ai, "content", ai)))
@@ -540,7 +555,7 @@ def build_graph(
             log.exception("batch %s failed", state["batch_id"])
             return {
                 "batch_results": [
-                    BatchResult(batch_id=state["batch_id"], posting_ids=ids, error=f"{exc.__class__.__name__}: {str(exc)[:200]}").model_dump()
+                    BatchResult(batch_id=state["batch_id"], posting_ids=ids, error=_llm_failure(exc)).model_dump()
                 ]
             }
         return {
@@ -628,7 +643,7 @@ def build_graph(
             )
         except Exception as exc:
             log.exception("brief narrative failed")
-            warnings.append(f"Narrative model failed ({exc.__class__.__name__}); used computed fact text.")
+            warnings.append(f"Narrative model failed ({_llm_failure(exc)}); used computed fact text.")
 
         insights: list[Insight] = []
         rejected = 0

@@ -42,6 +42,20 @@ def _int(name: str, default: int, minimum: int = 0) -> int:
     return value
 
 
+def _rate_or_none(name: str) -> float | None:
+    """A non-negative rate from the environment; empty or 0 means 'no limit'."""
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return None
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ConfigError(f"{name} must be a number, got {raw!r}") from exc
+    if value < 0 or value != value:  # negative or NaN
+        raise ConfigError(f"{name} must be 0 (no limit) or a positive number, got {raw!r}")
+    return value or None
+
+
 def _fx(raw: str) -> tuple[dict[str, float], str | None]:
     if not raw.strip():
         return {}, None
@@ -82,6 +96,8 @@ class Settings:
     store_path: Path = Path(".scout/store.sqlite")
     fx_rates: dict[str, float] = field(default_factory=dict)
     fx_as_of: str | None = None
+    llm_requests_per_minute: float | None = None
+    max_output_tokens: int = 8192
 
     @classmethod
     def from_env(cls, *, require_keys: bool = True) -> "Settings":
@@ -108,7 +124,7 @@ class Settings:
                 if not spec:
                     continue
                 if ":" not in spec:
-                    raise ConfigError(f"{name} must look like '<provider>:<model>', e.g. anthropic:claude-sonnet-5-5")
+                    raise ConfigError(f"{name} must look like '<provider>:<model>', e.g. google_genai:gemini-3.6-flash")
                 key_env = _missing_key_env(spec)
                 if key_env:
                     raise ConfigError(f"{key_env} is empty, but {name}={spec} needs it. Add the key to .env.")
@@ -125,6 +141,8 @@ class Settings:
             max_retries=_int("SCOUT_MAX_RETRIES", 2),
             max_clarify_rounds=_int("SCOUT_MAX_CLARIFY_ROUNDS", 2),
             max_tool_calls=_int("SCOUT_MAX_TOOL_CALLS", 4, minimum=1),
+            llm_requests_per_minute=_rate_or_none("SCOUT_LLM_RPM"),
+            max_output_tokens=_int("SCOUT_MAX_OUTPUT_TOKENS", 8192, minimum=256),
             store_path=Path(os.getenv("SCOUT_STORE_PATH", ".scout/store.sqlite")),
             fx_rates=fx_rates,
             fx_as_of=fx_as_of,

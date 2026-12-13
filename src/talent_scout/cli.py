@@ -106,7 +106,7 @@ def _scripted(answers: dict[str, list[Any]]) -> Responder:
 
 def run(args: argparse.Namespace) -> int:
     from .adzuna import AdzunaClient
-    from .graph import build_graph
+    from .graph import QUOTA_HINT, build_graph
     from .llm import LangChainModels
 
     settings = Settings.from_env()
@@ -118,7 +118,12 @@ def run(args: argparse.Namespace) -> int:
     else:
         responder = _no_terminal  # only fails if the run actually pauses
 
-    models = LangChainModels(settings.model, settings.fallback_model)
+    models = LangChainModels(
+        settings.model,
+        settings.fallback_model,
+        requests_per_minute=settings.llm_requests_per_minute,
+        max_output_tokens=settings.max_output_tokens,
+    )
     client = AdzunaClient(settings.adzuna_app_id, settings.adzuna_app_key)
     store, conn = _open_store(settings.store_path)
     try:
@@ -168,6 +173,12 @@ def run(args: argparse.Namespace) -> int:
             )
             print(f"\nSaved brief.md, brief.json and transcript.json to {out}/")
         print("\n" + markdown)
+        if any(QUOTA_HINT in w for w in values.get("warnings") or []):
+            print(
+                "Warning: the LLM hit a rate limit or its daily quota during this run, so some steps used "
+                "fallbacks and the brief is weaker than usual. See 'Free-tier limits' in the README.",
+                file=sys.stderr,
+            )
         return 0 if brief else 2
     finally:
         client.close()

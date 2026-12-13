@@ -21,8 +21,8 @@ dependencies = [
 [project.optional-dependencies]
 anthropic = ["langchain-anthropic>=1.0"]
 openai = ["langchain-openai>=1.0"]
-google = ["langchain-google-genai>=2.0"]
-all = ["langchain-anthropic>=1.0", "langchain-openai>=1.0", "langchain-google-genai>=2.0"]
+google = ["langchain-google-genai>=4.0"]
+all = ["langchain-anthropic>=1.0", "langchain-openai>=1.0", "langchain-google-genai>=4.0"]
 dev = ["pytest>=8"]
 
 [project.scripts]

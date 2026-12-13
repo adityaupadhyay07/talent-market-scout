@@ -11,7 +11,10 @@ BASE = {
     "ADZUNA_APP_KEY": "test-key",
     "ANTHROPIC_API_KEY": "test-anthropic-key",
 }
-CLEARED = [*BASE, "SCOUT_FALLBACK_MODEL", "OPENAI_API_KEY", "GOOGLE_API_KEY", "GEMINI_API_KEY"]
+CLEARED = [
+    *BASE, "SCOUT_FALLBACK_MODEL", "OPENAI_API_KEY", "GOOGLE_API_KEY", "GEMINI_API_KEY",
+    "SCOUT_LLM_RPM", "SCOUT_MAX_OUTPUT_TOKENS",
+]
 
 
 @pytest.fixture
@@ -64,3 +67,30 @@ def test_keys_not_required_for_graph_command(env):
     for name in BASE:
         env.delenv(name)
     assert Settings.from_env(require_keys=False).model == ""
+
+
+def test_throttle_and_output_cap_are_read(env):
+    env.setenv("SCOUT_LLM_RPM", "5")
+    env.setenv("SCOUT_MAX_OUTPUT_TOKENS", "32768")
+    settings = Settings.from_env()
+    assert settings.llm_requests_per_minute == 5.0
+    assert settings.max_output_tokens == 32768
+
+
+@pytest.mark.parametrize("raw,expected", [("", None), ("0", None), ("7.5", 7.5)])
+def test_empty_or_zero_rpm_means_no_throttle(env, raw, expected):
+    env.setenv("SCOUT_LLM_RPM", raw)
+    assert Settings.from_env().llm_requests_per_minute == expected
+
+
+@pytest.mark.parametrize("raw", ["-1", "fast", "nan"])
+def test_bad_rpm_is_rejected(env, raw):
+    env.setenv("SCOUT_LLM_RPM", raw)
+    with pytest.raises(ConfigError, match="SCOUT_LLM_RPM"):
+        Settings.from_env()
+
+
+def test_tiny_output_cap_is_rejected(env):
+    env.setenv("SCOUT_MAX_OUTPUT_TOKENS", "100")
+    with pytest.raises(ConfigError, match="SCOUT_MAX_OUTPUT_TOKENS"):
+        Settings.from_env()

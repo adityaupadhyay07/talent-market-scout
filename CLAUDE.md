@@ -6,10 +6,11 @@ deterministic stats → LLM narrative grounded on computed facts → JSON + Mark
 
 ## Stack
 Python 3.11+, langgraph 1.x, langchain 1.x (`init_chat_model`, provider set by `SCOUT_MODEL=provider:model`),
-httpx, pydantic v2, SQLite Store for preferences.
+httpx, pydantic v2, SQLite Store for preferences. Default LLM is Gemini on the free tier (zero cost), with a
+per-model request throttle (`SCOUT_LLM_RPM`).
 
 ## Commands
-- Install: `pip install -e ".[anthropic,dev]"`
+- Install: `pip install -e ".[google,dev]"` (Gemini; `.[anthropic]` / `.[openai]` for other providers)
 - Run: `scout run "Data Analyst, Bangalore"` (see README for flags)
 - Graph: `scout graph`
 - Tests: `pytest` (fully offline; fakes in `tests/conftest.py`)
@@ -23,6 +24,8 @@ httpx, pydantic v2, SQLite Store for preferences.
 - Nodes containing `interrupt()` must do no side effects before the interrupt (they re-run on resume).
 - Every LLM node needs a non-LLM fallback; the run must finish with a brief or an explanatory note.
 - Never commit `.env` or the assessment document.
+- Stay inside free-tier LLM limits: every model call goes through the rate limiter in `llm.py`, and LLM
+  calls scale with batches, never with individual postings.
 
 ## Conventions
 - Prompts live only in `prompts.py`. Thresholds live as named constants in `stats.py` with a comment.

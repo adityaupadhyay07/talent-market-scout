@@ -86,3 +86,14 @@ def test_cli_without_terminal_runs_until_a_pause(tmp_path, offline_cli, capsys):
     # ...and a run that pauses must stop with a clear instruction instead of hanging.
     assert cli.main(["run", "Engineer, Texas"]) == 1
     assert "--answers-file" in capsys.readouterr().err
+
+
+def test_cli_warns_when_the_llm_quota_runs_out(tmp_path, offline_cli, monkeypatch, capsys):
+    from talent_scout.schemas import BriefNarrative
+
+    monkeypatch.setattr(
+        "talent_scout.llm.LangChainModels",
+        lambda *a, **k: FakeModels(fail_schemas={BriefNarrative: "429 RESOURCE_EXHAUSTED"}),
+    )
+    assert cli.main(["run", "Data Analyst, Bangalore", "--auto-approve-plan"]) == 0
+    assert "daily quota" in capsys.readouterr().err

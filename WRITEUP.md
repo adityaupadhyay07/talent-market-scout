@@ -2,7 +2,7 @@
 
 ## Architecture
 
-The agent is a 15-node LangGraph `StateGraph` over a typed `ScoutState` (fields documented in the README),
+The agent is a 15-node LangGraph `StateGraph` over a typed `ScoutState` (fields in the README),
 in three phases. **Understand:** `intake` applies preferences saved in the Store, and `assess_clarity` pairs
 a structured LLM verdict with hard checks (role, location, supported country). **Gather:** `plan_search`
 drafts a `SearchPlan`; in the fetch loop (`fetch_agent ⇄ tools → collect`) the model chooses its
@@ -28,15 +28,17 @@ assumptions it states in the brief, or stops at `cannot_search` if no supported 
 ## Failure modes
 
 - **Skills are under-counted.** Adzuna truncates descriptions, so rankings beat percentages.
-- **The outlook measures demand, not supply.** A niche role can rate "Favourable" while talent is scarce;
-  only its Low confidence tag warns of that.
+- **The outlook measures demand, not supply**, so a niche role can rate "Favourable" while talent is scarce.
 - **Pay periods are inferred heuristically** and can misread a very low annual salary as monthly.
 - **The title filter misses abbreviations** the planner didn't list, such as "SDE".
 - **Broadening the area** mixes in postings from outside the requested location.
+- **Free-tier limits.** For zero LLM cost it runs on Gemini's free tier, throttled to 5 calls a minute and
+  capped at the newest 120 postings, so large markets are sampled; back-to-back runs can exhaust the daily
+  quota and force rule-based fallbacks.
 
 ## What's next
 
 1. Fetch full descriptions for a sample of postings, to measure and fix skill under-counting.
 2. Add a supply signal (licensed candidate-profile counts) so the outlook weighs talent against demand.
-3. Add a persistent checkpointer and a small web UI, so a CSM can resume a paused run later.
-4. Build a regression set of about 20 role/location pairs with recorded API responses to catch drift.
+3. Add a persistent checkpointer and a web UI so a CSM can resume a paused run later.
+4. Build a regression set of ~20 role/location pairs with recorded API responses to catch drift.

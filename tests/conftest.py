@@ -38,14 +38,19 @@ def _last_human(messages: list) -> str:
 class FakeModels:
     name = "fake-model"
 
-    def __init__(self, *, invent_numbers: bool = False, fail_batches: bool = False) -> None:
+    def __init__(
+        self, *, invent_numbers: bool = False, fail_batches: bool = False, fail_schemas: dict | None = None
+    ) -> None:
         self.invent_numbers = invent_numbers
         self.fail_batches = fail_batches
+        self.fail_schemas = fail_schemas or {}  # schema -> error message to raise, e.g. a 429
         self.calls: dict[str, int] = {}
 
     def structured(self, schema):
         def run(messages: list) -> Any:
             self.calls[schema.__name__] = self.calls.get(schema.__name__, 0) + 1
+            if schema in self.fail_schemas:
+                raise RuntimeError(self.fail_schemas[schema])
             human = _last_human(messages)
             if schema is ClarityAssessment:
                 return self._clarity(human)

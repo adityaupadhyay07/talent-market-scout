@@ -209,3 +209,23 @@ def test_sqlite_store_persists(tmp_path, settings):
         if run == "b":
             assert any("saved preference" in a for a in _brief(app, _cfg(run)).run_notes.assumptions)
         conn.close()
+
+
+def test_quota_errors_are_named_and_the_brief_still_completes(settings):
+    from talent_scout.graph import QUOTA_HINT
+    from talent_scout.schemas import BriefNarrative
+
+    quota = "429 RESOURCE_EXHAUSTED: quota exceeded for generate_content_free_tier_requests"
+    app = _app(settings, models=FakeModels(fail_schemas={BriefNarrative: quota}))
+    cfg = _cfg("quota")
+    app.invoke({"request": {"raw_text": "Data Analyst, Bangalore"}}, cfg)
+    brief = _brief(app, cfg)
+    assert any(QUOTA_HINT in w and "RESOURCE_EXHAUSTED" in w for w in brief.run_notes.warnings)
+    assert brief.insights and brief.summary  # computed text replaces the failed narrative
+
+
+def test_failure_reasons_never_echo_api_keys():
+    from talent_scout.graph import _llm_failure
+
+    reason = _llm_failure(RuntimeError("401 https://example.test/v1?key=SECRET123&alt=json"))
+    assert "SECRET123" not in reason and "key=***" in reason

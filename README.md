@@ -24,12 +24,15 @@ The agent:
 ```bash
 git clone <this repo> && cd talent-market-scout
 python -m venv .venv && source .venv/bin/activate
-pip install -e ".[anthropic,dev]"   # or .[openai] / .[google] / .[all]
-cp .env.example .env                 # add your LLM key and Adzuna app_id / app_key
+pip install -e ".[google,dev]"      # Gemini (default); or .[anthropic] / .[openai] / .[all]
+cp .env.example .env                 # add GOOGLE_API_KEY and the Adzuna app_id / app_key
 scout run "Data Analyst, Bangalore"
 ```
 
-Python 3.11 or newer is required. You can get a free Adzuna key at <https://developer.adzuna.com>.
+Python 3.11 or newer is required. Both keys are free: Gemini from Google AI Studio
+(<https://aistudio.google.com>) and Adzuna from <https://developer.adzuna.com>. The default setup runs on
+Gemini's free tier to keep LLM cost at zero, which limits how much one run can analyze; see
+[Free-tier limits and bulk runs](#free-tier-limits-and-bulk-runs).
 
 ### Commands
 
@@ -41,7 +44,7 @@ Python 3.11 or newer is required. You can get a free Adzuna key at <https://deve
 | `scout run "..." --answers-file answers.json --out out/` | Non-interactive run. Writes `brief.md`, `brief.json` and `transcript.json`. |
 | `scout graph` | Prints the graph as Mermaid. |
 | `scripts/run_samples.sh` | Regenerates the two sample runs in `samples/`. |
-| `pytest` | Runs 53 offline tests, using a fake LLM and a fake jobs API. |
+| `pytest` | Runs 67 offline tests, using a fake LLM and a fake jobs API. |
 
 An answers file is a JSON object keyed by pause type. Each list item is the reply to one pause of that type,
 in order, so a reply can never land on the wrong pause:
@@ -67,11 +70,13 @@ instead of hanging.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `SCOUT_MODEL` | — | `provider:model`, e.g. `anthropic:claude-sonnet-5-5`. OpenAI (`openai:`) and Gemini (`google_genai:`) models work the same way once their extra is installed. The run stops at startup if that provider's API key is missing |
-| `SCOUT_FALLBACK_MODEL` | empty | Used after the primary model fails 3 structured-output attempts |
+| `SCOUT_MODEL` | — | `provider:model`. `.env.example` uses `google_genai:gemini-3.6-flash`; Claude (`anthropic:claude-sonnet-5-5`) and OpenAI (`openai:`) models work the same way once their extra is installed. The run stops at startup if that provider's API key is missing |
+| `SCOUT_FALLBACK_MODEL` | empty | Used after the primary model fails 3 structured-output attempts. `.env.example` uses `google_genai:gemini-3.5-flash-lite`, which has its own free-tier limits |
+| `SCOUT_LLM_RPM` | empty (no throttle) | Requests per minute per model; every call, retry and parallel batch waits for a slot. `.env.example` sets 5 for Gemini's free tier |
+| `SCOUT_MAX_OUTPUT_TOKENS` | 8192 | Output-token cap per LLM call. `.env.example` sets 32768, because Gemini's reasoning tokens can count toward it |
 | `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` | — | Jobs API credentials |
 | `SCOUT_MIN_POSTINGS` | 25 | Relevant postings needed before the agent stops broadening |
-| `SCOUT_MAX_POSTINGS` | 300 | Cap on postings analyzed per run (newest first) |
+| `SCOUT_MAX_POSTINGS` | 300 | Cap on postings analyzed per run (newest first). `.env.example` sets 120 for the free tier |
 | `SCOUT_BATCH_SIZE` | 40 | Postings per LLM analysis batch |
 | `SCOUT_MAX_RETRIES` | 2 | Broaden-and-refetch attempts |
 | `SCOUT_MAX_CLARIFY_ROUNDS` | 2 | Clarifying rounds before the agent proceeds on stated assumptions |
@@ -173,6 +178,10 @@ custom types. Nodes rehydrate them with `Model.model_validate`.
   brief instead of crashing it.
 - **Long-term memory.** A `SqliteStore` keyed by `--user-id` saves the currency and work mode the user
   states explicitly. Later runs apply them as defaults and say so in the run notes.
+- **Gemini by default, for cost.** The assessment makes the candidate pay for API usage, so the default
+  configuration runs on Gemini's free tier, which needs no billing account. The LLM sits behind
+  `init_chat_model`, so moving to Claude or OpenAI is a change to `.env`, not to code. The price of free is
+  throughput; the next section covers what that means.
 
 ### Confidence tags
 
@@ -224,6 +233,44 @@ listings the API reports, the share posted in the last 14 days, and how many dis
 | Jobs API 429, 5xx or timeouts | Retried with exponential backoff (and `Retry-After` honored); per-call throttle of 1.1 s |
 | Jobs API 400, 401 or 403 | Not retried. The model is told not to retry; a run where every call fails skips broadening and still produces a brief that explains the failure |
 | Malformed LLM output | 3 retries, then the fallback model, then a deterministic fallback for that node. Hallucinated posting IDs are dropped; missing IDs are re-requested once |
+| LLM rate limit or daily quota (HTTP 429 `RESOURCE_EXHAUSTED`) | The `SCOUT_LLM_RPM` throttle spaces every call to stay under the per-minute cap. If the quota still runs out, each LLM step falls back as above, the run notes name the error, and the CLI prints a warning |
+
+---
+
+## Free-tier limits and bulk runs
+
+**Why Gemini.** The assessment makes the candidate pay for any API usage, so the agent defaults to Gemini's
+free tier and costs nothing to run. Every number in the brief is still computed in Python from the postings,
+so the choice of model affects extraction quality and wording, not the arithmetic.
+
+**What the free tier allows.** Only a few requests per minute per model (roughly 5–15, depending on the
+model) and a daily request cap for each Google Cloud project. The daily cap resets at midnight Pacific time,
+which is 1:30 PM IST (12:30 PM IST while US daylight saving time is in effect). Exact numbers vary by model
+and are shown in Google AI Studio. One run makes about 8–14 LLM calls, depending on clarifying rounds,
+broadening and the number of analysis batches. To stay inside those limits, `.env.example`:
+
+- throttles each model to 5 requests per minute (`SCOUT_LLM_RPM=5`), so a run takes about 2–3 minutes;
+- analyzes at most the newest 120 postings (`SCOUT_MAX_POSTINGS=120`, three batches of 40) and says so in
+  the brief when more were found;
+- falls back to a different model (`gemini-3.5-flash-lite`), which has its own limits.
+
+**Where bulk handling can still break.**
+
+- **Daily quota.** Running many searches back to back can use up the daily quota. Calls then fail with HTTP
+  429 `RESOURCE_EXHAUSTED`, and each LLM step falls back to its rule-based version: generic clarifying
+  questions, a minimal search plan, title-only relevance, no extracted skills, and computed text instead
+  of the narrative. Demand and pay figures are still computed from the postings. The run notes name the
+  error and the CLI prints a warning. Wait for the daily reset, or use a paid key.
+- **Large markets are sampled.** With the cap at 120, a role with thousands of open postings is analyzed
+  from its newest 120, so skill shares and pay quartiles describe that sample, not the whole market. The
+  "total listings" figure still comes from the jobs API.
+- **One process at a time.** The throttle works within a single `scout` process. Two runs at once double
+  the request rate and can trip the per-minute limit.
+- **Data use.** Google may use free-tier traffic to improve its products. The prompts here contain only
+  public job postings and the hiring request.
+
+On a paid key, set `SCOUT_LLM_RPM=0`, raise `SCOUT_MAX_POSTINGS` to 300 or more, and the same code
+analyzes larger markets in parallel batches without waiting.
 
 ---
 
@@ -242,6 +289,9 @@ listings the API reports, the share posted in the last 14 days, and how many dis
 - **Static FX rates.** Pay conversion uses whatever rate is configured, not a live rate.
 - **The checkpointer is in memory** (`InMemorySaver`), so a paused run resumes only within the same
   process. Swap in `SqliteSaver` for pause-and-come-back-later runs.
+- **Free-tier throughput.** On the default Gemini free tier, runs are slow (about 2–3 minutes), large
+  markets are sampled at 120 postings, and repeated runs can hit the daily quota. See
+  [Free-tier limits and bulk runs](#free-tier-limits-and-bulk-runs).
 
 ## Project layout
 
@@ -254,10 +304,10 @@ src/talent_scout/
   stats.py      deterministic statistics, confidence, outlook, grounding check
   normalize.py  dedupe, title matching, skill canonicalization, pay normalization
   prompts.py    all prompt text
-  llm.py        provider-agnostic models with retry and fallback
+  llm.py        provider-agnostic models: retry, fallback, per-model throttle
   render.py     Markdown rendering
   cli.py        terminal interface, pause handling, sample output
-tests/          53 offline tests (fake LLM + fake jobs API)
+tests/          67 offline tests (fake LLM + fake jobs API)
 samples/        two sample runs (see samples/README.md)
 WRITEUP.md      one-page design write-up
 ```
