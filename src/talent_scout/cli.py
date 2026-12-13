@@ -16,6 +16,10 @@ from langgraph.types import Command
 
 from .config import ConfigError, Settings
 
+PAUSE_TYPES = ("clarification", "plan_review")
+# A responder turns a pause payload into (reply, source); source is recorded in transcript.json.
+Responder = Callable[[dict[str, Any]], tuple[Any, str]]
+
 
 def _open_store(path: Path):
     from langgraph.store.sqlite import SqliteStore
@@ -34,36 +38,70 @@ def _ask(prompt: str) -> str:
         return ""
 
 
-def _interactive_answer(payload: dict[str, Any]) -> Any:
+def _interactive_answer(payload: dict[str, Any]) -> tuple[Any, str]:
     if payload.get("type") == "clarification":
         print(f"\nThe agent needs clarification (round {payload['round']}):")
         answers: dict[str, str] = {}
         for i, question in enumerate(payload["questions"], start=1):
             answers[question] = _ask(f"  {i}. {question}\n     > ").strip()
-        return answers
+        return answers, "interactive"
     if payload.get("type") == "plan_review":
         print("\nProposed search plan:")
         print(json.dumps(payload["plan"], indent=2))
         print(payload.get("how_to_reply", ""))
-        return _ask("  approve / JSON edits > ").strip() or "approve"
+        return (_ask("  approve / JSON edits > ").strip() or "approve"), "interactive"
     raise RuntimeError(f"Unknown pause type: {payload.get('type')!r}")
 
 
-def _scripted(answers: list[Any]) -> Callable[[dict[str, Any]], Any]:
-    queue = list(answers)
+def _no_terminal(payload: dict[str, Any]) -> tuple[Any, str]:
+    raise ConfigError(
+        f"The agent paused for {payload.get('type')}, but stdin is not interactive. "
+        "Pass --answers-file to answer pauses in non-interactive runs."
+    )
 
-    def answer(payload: dict[str, Any]) -> Any:
-        if payload.get("type") == "plan_review" and (not queue or not isinstance(queue[0], (str, dict, bool))):
-            return "approve"
-        if not queue:
-            raise RuntimeError(
-                f"Answers file ran out at a {payload.get('type')} pause: {json.dumps(payload, default=str)[:300]}"
-            )
-        value = queue.pop(0)
-        print(f"\n[scripted answer to {payload.get('type')}] {json.dumps(value)}")
-        return value
 
-    return answer
+def load_answers(path: Path) -> dict[str, list[Any]]:
+    """Read an answers file shaped like {"clarification": [reply, ...], "plan_review": [reply, ...]}."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        raise ConfigError(f"Answers file not found: {path}") from exc
+    except json.JSONDecodeError as exc:
+        raise ConfigError(f"Answers file {path} is not valid JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ConfigError(
+            'Answers file must be a JSON object such as {"clarification": ["Software engineer, Austin"], '
+            '"plan_review": ["approve"]}'
+        )
+    unknown = sorted(set(data) - set(PAUSE_TYPES))
+    if unknown:
+        raise ConfigError(f"Answers file has unknown keys {unknown}; allowed keys: {', '.join(PAUSE_TYPES)}")
+    return {kind: list(value) if isinstance(value, list) else [value] for kind, value in data.items()}
+
+
+def _scripted(answers: dict[str, list[Any]]) -> Responder:
+    """Reply to each pause from the queue for its own type, so a reply never lands on the wrong pause."""
+    queues = {kind: list(answers.get(kind, [])) for kind in PAUSE_TYPES}
+
+    def respond(payload: dict[str, Any]) -> tuple[Any, str]:
+        kind = payload.get("type")
+        if kind not in queues:
+            raise RuntimeError(f"Unknown pause type: {kind!r}")
+        if queues[kind]:
+            value = queues[kind].pop(0)
+            print(f"\n[answers file -> {kind}] {json.dumps(value, ensure_ascii=False)}")
+            return value, "answers_file"
+        if kind == "plan_review":
+            print("\n[default -> plan_review] approve (no reply left in the answers file)")
+            return "approve", "default"
+        print(
+            f"\n[default -> clarification round {payload.get('round')}] no reply left in the answers file; "
+            "sending an empty answer, so the agent proceeds on its stated assumptions.",
+            file=sys.stderr,
+        )
+        return "", "default"
+
+    return respond
 
 
 def run(args: argparse.Namespace) -> int:
@@ -72,6 +110,14 @@ def run(args: argparse.Namespace) -> int:
     from .llm import LangChainModels
 
     settings = Settings.from_env()
+    responder: Responder
+    if args.answers_file:
+        responder = _scripted(load_answers(Path(args.answers_file)))
+    elif sys.stdin.isatty():
+        responder = _interactive_answer
+    else:
+        responder = _no_terminal  # only fails if the run actually pauses
+
     models = LangChainModels(settings.model, settings.fallback_model)
     client = AdzunaClient(settings.adzuna_app_id, settings.adzuna_app_key)
     store, conn = _open_store(settings.store_path)
@@ -96,16 +142,6 @@ def run(args: argparse.Namespace) -> int:
         if args.work_mode:
             request["work_mode"] = args.work_mode
 
-        if args.answers_file:
-            answers = json.loads(Path(args.answers_file).read_text(encoding="utf-8"))
-            if not isinstance(answers, list):
-                raise ConfigError("--answers-file must contain a JSON list (one entry per pause)")
-            responder = _scripted(answers)
-        elif sys.stdin.isatty():
-            responder = _interactive_answer
-        else:
-            raise ConfigError("stdin is not interactive; pass --answers-file to answer the agent's pauses")
-
         transcript: list[dict[str, Any]] = []
         print(f"Running Talent Market Scout on: {args.request!r} (thread {thread_id})")
         app.invoke({"request": request}, config)
@@ -114,8 +150,8 @@ def run(args: argparse.Namespace) -> int:
             if not snapshot.interrupts:
                 break
             payload = snapshot.interrupts[0].value
-            reply = responder(payload)
-            transcript.append({"pause": payload, "reply": reply})
+            reply, source = responder(payload)
+            transcript.append({"pause": payload, "reply": reply, "source": source})
             app.invoke(Command(resume=reply), config)
 
         values = app.get_state(config).values
@@ -163,6 +199,13 @@ def show_graph(_: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Briefs contain non-ASCII (badges, currency names); never crash on a console that can't encode them.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")  # type: ignore[union-attr]
+        except (AttributeError, ValueError):
+            pass
+
     parser = argparse.ArgumentParser(prog="scout", description="Talent Market Scout agent")
     parser.add_argument("-v", "--verbose", action="store_true", help="debug logging")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -173,7 +216,10 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--seniority", choices=["intern", "entry", "mid", "senior", "lead", "principal", "executive"])
     p_run.add_argument("--work-mode", choices=["remote", "hybrid", "onsite"])
     p_run.add_argument("--auto-approve-plan", action="store_true", help="skip the search-plan review pause")
-    p_run.add_argument("--answers-file", help="JSON list of replies for pauses (non-interactive runs)")
+    p_run.add_argument(
+        "--answers-file",
+        help='JSON object of replies keyed by pause type, e.g. {"clarification": [...], "plan_review": [...]}',
+    )
     p_run.add_argument("--out", help="directory to write brief.md, brief.json and transcript.json")
     p_run.add_argument("--user-id", default="default", help="key for remembered preferences")
     p_run.add_argument("--thread-id", help="checkpoint thread id (default: random)")

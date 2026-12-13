@@ -163,6 +163,9 @@ class FakeJobsClient:
         self.grow_on_broaden = grow_on_broaden
         self.calls: list[dict] = []
 
+    def close(self) -> None:
+        pass
+
     def search(self, *, country_code, what, where, max_days_old, pages, exclude=None) -> SearchResult:
         self.calls.append(dict(country_code=country_code, what=what, where=where, max_days_old=max_days_old, pages=pages))
         if self.fail:

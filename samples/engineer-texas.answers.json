@@ -1,4 +1,8 @@
-[
-  ["Software engineer", "Austin metro area only"],
-  "approve"
-]
+{
+  "clarification": [
+    "Software engineer, in the Austin metro area only"
+  ],
+  "plan_review": [
+    "approve"
+  ]
+}

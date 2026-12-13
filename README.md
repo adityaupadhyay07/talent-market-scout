@@ -41,11 +41,25 @@ Python 3.11 or newer is required. You can get a free Adzuna key at <https://deve
 | `scout run "..." --answers-file answers.json --out out/` | Non-interactive run. Writes `brief.md`, `brief.json` and `transcript.json`. |
 | `scout graph` | Prints the graph as Mermaid. |
 | `scripts/run_samples.sh` | Regenerates the two sample runs in `samples/`. |
-| `pytest` | Runs 38 offline tests, using a fake LLM and a fake jobs API. |
+| `pytest` | Runs 46 offline tests, using a fake LLM and a fake jobs API. |
 
-An answers file is a JSON list with one entry per pause, in order. For a clarification pause, give a list
-of answers in question order (or a `{question: answer}` object). For a plan-review pause, give `"approve"`
-or an object of fields to change. See `samples/engineer-texas.answers.json`.
+An answers file is a JSON object keyed by pause type. Each list item is the reply to one pause of that type,
+in order, so a reply can never land on the wrong pause:
+
+```json
+{
+  "clarification": ["Software engineer, in the Austin metro area only"],
+  "plan_review": ["approve"]
+}
+```
+
+A clarification reply can be one string covering every question (recommended, because the model chooses the
+wording and order of its questions), a list of answers in question order, or a `{question: answer}` object.
+A plan-review reply is `"approve"` or an object of fields to change. If the file runs out, a plan review is
+approved and an extra clarifying round gets an empty reply, so the agent proceeds on its stated assumptions;
+`transcript.json` marks each reply's `source` (`answers_file`, `default` or `interactive`). Without
+`--answers-file`, a run whose stdin is not a terminal works until the agent pauses, then stops with an error
+instead of hanging.
 
 ### Configuration (`.env`)
 
@@ -241,7 +255,7 @@ src/talent_scout/
   llm.py        provider-agnostic models with retry and fallback
   render.py     Markdown rendering
   cli.py        terminal interface, pause handling, sample output
-tests/          38 offline tests (fake LLM + fake jobs API)
+tests/          46 offline tests (fake LLM + fake jobs API)
 samples/        two sample runs (see samples/README.md)
 WRITEUP.md      one-page design write-up
 ```
