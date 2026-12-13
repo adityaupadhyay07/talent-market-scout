@@ -15,6 +15,8 @@ per-model request throttle (`SCOUT_LLM_RPM`).
 - Graph: `scout graph`
 - Tests: `pytest` (fully offline; fakes in `tests/conftest.py`)
 - Samples: `scripts/run_samples.sh` (needs `.env`)
+- Web app: `pip install -e ".[google,web]"` then `streamlit run streamlit_app.py` (deploys to Streamlit
+  Community Cloud from `requirements.txt`; secrets template in `.streamlit/secrets.toml.example`)
 
 ## Hard constraints
 - The LLM never produces statistics. All numbers come from `stats.py`; narrative numbers must pass
@@ -29,6 +31,10 @@ per-model request throttle (`SCOUT_LLM_RPM`).
   `md_escape`. Never log or store a request URL unredacted (Adzuna's key is a URL parameter).
 - Stay inside free-tier LLM limits: every model call goes through the rate limiter in `llm.py`, and LLM
   calls scale with batches, never with individual postings.
+- Web app: logic lives in `web.py`, which never imports Streamlit, so it stays unit-testable;
+  `streamlit_app.py` only lays out the page. Every value placed in page HTML goes through `web._e`. Each run
+  counts against `RunGate` unless the session was unlocked by password. Never commit
+  `.streamlit/secrets.toml`.
 
 ## Conventions
 - Prompts live only in `prompts.py`. Thresholds live as named constants in `stats.py` with a comment.

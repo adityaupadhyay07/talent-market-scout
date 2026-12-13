@@ -36,6 +36,11 @@ class RedactSecretsFilter(logging.Filter):
         redacted = redact_secrets(message)
         if redacted != message:
             record.msg, record.args = redacted, ()
+        # Tracebacks are formatted after filters run, so format this one now and mask it too.
+        if record.exc_info and not record.exc_text:
+            record.exc_text = logging.Formatter().formatException(record.exc_info)
+        if record.exc_text:
+            record.exc_text = redact_secrets(record.exc_text)
         return True
 
 

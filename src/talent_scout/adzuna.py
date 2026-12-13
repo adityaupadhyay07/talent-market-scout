@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import random
+import threading
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -112,16 +113,18 @@ class AdzunaClient:
         self._max_attempts = max_attempts
         self._min_interval_s = min_interval_s
         self._last_call = 0.0
+        self._throttle_lock = threading.Lock()  # one client may serve several web visitors at once
         self._http = http or httpx.Client(timeout=httpx.Timeout(timeout_s), headers={"Accept": "application/json"})
 
     def close(self) -> None:
         self._http.close()
 
     def _throttle(self) -> None:
-        wait = self._min_interval_s - (time.monotonic() - self._last_call)
-        if wait > 0:
-            time.sleep(wait)
-        self._last_call = time.monotonic()
+        with self._throttle_lock:
+            wait = self._min_interval_s - (time.monotonic() - self._last_call)
+            if wait > 0:
+                time.sleep(wait)
+            self._last_call = time.monotonic()
 
     def _get(self, url: str, params: dict[str, Any]) -> dict[str, Any]:
         last_error = "unknown error"

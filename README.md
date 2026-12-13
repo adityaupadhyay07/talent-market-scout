@@ -44,7 +44,7 @@ Gemini's free tier to keep LLM cost at zero, which limits how much one run can a
 | `scout run "..." --answers-file answers.json --out out/` | Non-interactive run. Writes `brief.md`, `brief.json` and `transcript.json`. |
 | `scout graph` | Prints the graph as Mermaid. |
 | `scripts/run_samples.sh` | Regenerates the two sample runs in `samples/`. |
-| `pytest` | Runs 98 offline tests, using a fake LLM and a fake jobs API. |
+| `pytest` | Runs 137 offline tests, using a fake LLM and a fake jobs API. The web tests drive the real page headlessly. |
 
 An answers file is a JSON object keyed by pause type. Each list item is the reply to one pause of that type,
 in order, so a reply can never land on the wrong pause:
@@ -83,6 +83,60 @@ instead of hanging.
 | `SCOUT_MAX_TOOL_CALLS` | 4 | Tool calls the model may make per fetch attempt |
 | `SCOUT_STORE_PATH` | `.scout/store.sqlite` | Long-term preference store |
 | `SCOUT_FX_RATES` | empty | Static FX table, e.g. `{"INR_USD": 0.012, "as_of": "2026-12-01"}` |
+| `SCOUT_PUBLIC_DAILY_RUNS` | 5 | Web app only: free runs per day across all visitors; 0 means password only |
+| `SCOUT_APP_PASSWORD` | empty | Web app only: lifts the daily cap for one browser session; unset turns the unlock off |
+
+## Web app
+
+`streamlit_app.py` puts a public page in front of the same graph, for people who won't install a CLI. Anyone
+with the link can run a search. A daily cap on free runs, shared by every visitor, protects the deployer's
+free Gemini quota, and an access password lifts the cap for one browser session.
+
+```bash
+pip install -e ".[google,web]"
+streamlit run streamlit_app.py       # reads the same .env
+```
+
+How it treats visitors:
+
+- **Built for impatient visitors.** Example requests fill the input in one click, and the finished briefs
+  in `samples/` open instantly without using a run. Progress lists each step as it finishes. Plan review is
+  off unless the visitor turns it on under **More options**. Clarifying questions still pause a vague
+  request, because a wrong search wastes the run.
+- **Daily cap.** `SCOUT_PUBLIC_DAILY_RUNS` (default 5) free runs a day, reset at midnight Pacific along
+  with Gemini's quota. The page shows the reset time in each visitor's own time zone. A run that fails
+  before doing any work is given back. Unlocked sessions skip the cap.
+- **Access password.** `SCOUT_APP_PASSWORD` is compared in constant time. Five wrong tries lock the form for
+  that session. Leave it unset to turn the unlock off.
+- **Input limits.** Requests are capped at 160 characters and screened with the same injection check used
+  on postings. Everything shown on the page is HTML-escaped.
+- **Housekeeping.** Runs abandoned mid-way are cleared from memory after two hours. Logs go to the host's
+  log viewer with credentials masked, tracebacks included.
+
+### Deploy on Streamlit Community Cloud (free)
+
+1. Push this repository to GitHub as a public repo. `.streamlit/secrets.toml` is git-ignored, so keys stay
+   out of it.
+2. At <https://share.streamlit.io>, sign in with GitHub, click **Create app**, then **Yup, I have an app**.
+3. Pick the repository, branch `main` and file `streamlit_app.py`. Optionally choose a subdomain under
+   **App URL**.
+4. Open **Advanced settings**, keep Python 3.12, and paste this into **Secrets** with your own values
+   (`.streamlit/secrets.toml.example` has the same block):
+
+   ```toml
+   GOOGLE_API_KEY = "your-gemini-key"
+   ADZUNA_APP_ID = "your-adzuna-app-id"
+   ADZUNA_APP_KEY = "your-adzuna-app-key"
+   SCOUT_PUBLIC_DAILY_RUNS = "5"
+   SCOUT_APP_PASSWORD = "a-long-random-value"
+   ```
+
+5. Click **Save**, then **Deploy**. `requirements.txt` installs this project with the Gemini and web extras.
+   The first build takes a few minutes.
+
+On the free plan, an app with no visitors for 12 hours goes to sleep, and the next visitor wakes it. A
+restart or sleep resets the run counter and drops any run in progress. The counter lives in the app's
+process, which is fine on Community Cloud because each app runs as a single process.
 
 ---
 
@@ -359,7 +413,11 @@ src/talent_scout/
   llm.py        provider-agnostic models: retry, fallback, per-model throttle
   render.py     Markdown rendering
   cli.py        terminal interface, pause handling, sample output
-tests/          98 offline tests (fake LLM + fake jobs API)
-samples/        two sample runs (see samples/README.md)
+  web.py        web app logic without Streamlit: daily cap, password, input checks, escaped HTML
+streamlit_app.py  the public web page (Streamlit)
+.streamlit/     theme and a secrets template for deployment
+requirements.txt  what Streamlit Community Cloud installs
+tests/          137 offline tests (fake LLM + fake jobs API)
+samples/        two sample runs (see samples/README.md); the web app opens them instantly
 WRITEUP.md      one-page design write-up
 ```

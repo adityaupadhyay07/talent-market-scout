@@ -1,0 +1,3 @@
+# Streamlit Community Cloud installs from this file; it takes priority over pyproject.toml there.
+# It installs this project (with the Gemini provider) plus Streamlit.
+.[google,web]

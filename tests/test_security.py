@@ -11,6 +11,7 @@ import pytest
 from talent_scout import cli
 from talent_scout.adzuna import AdzunaClient
 from talent_scout.guards import (
+    RedactSecretsFilter,
     injection_reasons,
     md_escape,
     pay_supported,
@@ -131,6 +132,19 @@ def test_verbose_logging_never_prints_the_adzuna_key(caplog):
         logging.getLogger("httpx").warning("GET https://api.adzuna.com/x?app_id=ID&app_key=SECRET123")
     assert "SECRET123" not in caplog.text
     assert "app_key=***" in caplog.text
+
+
+def test_tracebacks_are_redacted_too():
+    record = logging.LogRecord("talent_scout.x", logging.ERROR, __file__, 1, "Run stopped", (), None)
+    try:
+        raise RuntimeError("Client error for url https://api.adzuna.com/x?app_id=ID&app_key=SECRET123")
+    except RuntimeError:
+        import sys
+
+        record.exc_info = sys.exc_info()
+    RedactSecretsFilter().filter(record)
+    rendered = logging.Formatter().format(record)
+    assert "SECRET123" not in rendered and "app_key=***" in rendered
 
 
 def test_tool_summary_hides_hostile_titles_from_the_model():

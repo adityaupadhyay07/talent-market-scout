@@ -14,3 +14,6 @@ scripts/run_samples.sh
 ```
 
 The replies for the ambiguous run are in `engineer-texas.answers.json`, so the run can be reproduced.
+
+The web app (`streamlit_app.py`) lists every `samples/*/brief.json` under **Or open a finished brief**, so
+visitors can read a brief instantly without using a run.
